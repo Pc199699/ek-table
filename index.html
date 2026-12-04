@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#F4A300">
+<meta name="description" content="Ek Table prototype v3: one shared table order for Indian casual dining. Demo only.">
+<title>Ek Table · order together (prototype v3)</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Kannada:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=Noto+Sans+Telugu:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="stage">
+  <div id="frames"></div>
+  <aside id="panel" aria-label="Presenter panel"></aside>
+</div>
+<button id="fab" type="button" aria-label="Open the presenter panel">Demo</button>
+<div id="psheet" role="dialog" aria-modal="true" aria-label="Presenter panel"><div id="psheetIn"></div></div>
+<noscript><p style="padding:16px">Ek Table needs JavaScript to run this prototype.</p></noscript>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
