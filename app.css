@@ -462,3 +462,6 @@ details.bround summary { min-height: 2.75rem; display: flex; align-items: center
 .lb-dot { width:.625rem; height:.625rem; border-radius:50%; background:#5BD16A; box-shadow:0 0 0 4px #5BD16A40; flex:none; }
 .lb-t { display:flex; flex-direction:column; line-height:1.25; } .lb-t b { font-size:.9375rem; } .lb-t span { font-size:.8125rem; color:#E8E0D6; }
 .livebar i { position:absolute; left:0; bottom:0; height:4px; background:var(--saf); }
+
+/* message shown only when JavaScript is off */
+.nojs { padding: 16px; }
