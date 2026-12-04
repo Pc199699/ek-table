@@ -1,103 +1,116 @@
-"""Ek Table automated checks. Runs in GitHub Actions (or locally) against a local web server.
+"""Ek Table v4 automated checks (a guest's journey, as a stranger would use it).
 Usage: python tests/test_app.py http://127.0.0.1:8080/ [chromium,firefox,webkit]
 Exit code 0 = all passed. Screenshots of failures go to test-results/."""
-import sys, os, json, traceback
+import sys, os
 from playwright.sync_api import sync_playwright
 
 URL = sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:8080/'
 BROWSERS = (sys.argv[2] if len(sys.argv) > 2 else 'chromium').split(',')
 VIEWS = {'phone-small': (320, 640), 'phone': (390, 844), 'laptop': (1440, 900)}
-IGNORE = ('fonts.googleapis', 'fonts.gstatic', 'ERR_TUNNEL', 'ERR_NAME_NOT_RESOLVED', 'net::ERR_INTERNET_DISCONNECTED')
 os.makedirs('test-results', exist_ok=True)
 results = []
 
-def run(name, fn, page, tag):
-    try:
-        fn(page); results.append((tag, name, 'PASS', ''))
-    except Exception as e:
-        results.append((tag, name, 'FAIL', str(e)[:300]))
-        try: page.screenshot(path=f'test-results/{tag}-{name}.png')
-        except Exception: pass
+def fresh(pg):
+    pg.goto(URL); pg.wait_for_timeout(500); pg.evaluate("localStorage.clear()"); pg.reload(); pg.wait_for_timeout(700)
 
-def fresh(page):
-    page.goto(URL); page.wait_for_timeout(1200)
-    page.evaluate("()=>{ try{ localStorage.clear(); }catch(e){} }"); page.reload(); page.wait_for_timeout(1200)
+def join(pg, name='Priya'):
+    pg.fill('#nm', name); pg.click('[data-form=join] button[type=submit]'); pg.wait_for_timeout(300)
+    for _ in range(3):
+        if pg.locator('[data-act=gnext]').count(): pg.click('[data-act=gnext]'); pg.wait_for_timeout(150)
 
-def to_scene(page, sid):
-    i = page.evaluate("id=>EK_DEBUG.SCENES.findIndex(s=>s.id===id)", sid)
-    assert i >= 0, f'scene {sid} not found'
-    page.evaluate("i=>EK_DEBUG.enterScene(i,true)", i)
-    page.evaluate("()=>{EK_DEBUG.playScene(); for(let k=0;k<12;k++){const S=EK_DEBUG.STORY(), sc=EK_DEBUG.SCENES[S.scene]; if(S.step<sc.steps.length) EK_DEBUG.doMyTap();}}")
-    page.wait_for_timeout(300)
+def add(pg, dish, who=None, qty=1):
+    pg.click(f'[data-act=add][data-v={dish}]'); pg.wait_for_timeout(150)
+    if who: pg.click(f'[data-act=f-for][data-v={who}]')
+    for _ in range(qty - 1): pg.click('[data-act=f-inc]')
+    pg.click('[data-act=f-add]'); pg.wait_for_timeout(150)
 
-# ---- the checks ----
-def t_loads(page):
-    fresh(page)
-    assert page.locator('#frames').count() == 1, 'app shell missing'
-    assert page.evaluate("()=>!!window.EK_DEBUG"), 'app script did not start'
+def add_nani(pg):
+    pg.click('[data-act=add][data-v=dal_tadka]'); pg.click('[data-act=newperson]'); pg.fill('#pn', 'Nani')
+    pg.click('[data-act=need][data-v=jain]'); pg.click('[data-act=psave]'); pg.wait_for_timeout(200)
 
-def t_all_scenes(page):
-    fresh(page); n = page.evaluate("()=>EK_DEBUG.SCENES.length")
-    page.evaluate("()=>EK_DEBUG.enterScene(0,true)")
-    for i in range(n):
-        if i: page.evaluate("()=>EK_DEBUG.nextScene()")
-        page.evaluate("()=>{EK_DEBUG.playScene(); for(let k=0;k<12;k++){const S=EK_DEBUG.STORY(), sc=EK_DEBUG.SCENES[S.scene]; if(S.step<sc.steps.length) EK_DEBUG.doMyTap();}}")
-    assert n >= 50, f'only {n} scenes'
+def t_join_and_guide(pg):
+    fresh(pg); assert pg.locator('#nm').is_visible(), 'name box not visible'
+    pg.fill('#nm', 'Priya'); pg.click('[data-form=join] button[type=submit]'); pg.wait_for_timeout(300)
+    assert pg.locator('.guide').count() == 1, 'welcome guide did not appear'
+    pg.click('[data-act=gskip]'); pg.wait_for_timeout(200)
+    assert pg.locator('.dish').count() >= 30, 'menu did not show dishes'
 
-def t_bill_total(page):
-    fresh(page); to_scene(page, 'S42')
-    page.evaluate("()=>{EK_DEBUG.setPrimary('rahul',null); EK_DEBUG.devPatch('rahul',{tab:'bill',lang:'en',size:1});}")
-    page.wait_for_timeout(800)
-    txt = page.locator('#frame-0').inner_text()
-    assert '7,347' in txt, 'bill total ₹7,347 not shown on the Bill tab'
+def t_jain_warning(pg):
+    fresh(pg); join(pg); add_nani(pg)
+    assert pg.locator('.warnbox').count() == 1, 'no warning when adding a non-Jain dish for Nani (Jain)'
+    pg.click('[data-act=swap][data-v=jain_dal_tadka]'); pg.wait_for_timeout(150)
+    assert pg.locator('.warnbox').count() == 0, 'warning still shown after choosing the Jain dish'
+    pg.click('[data-act=f-add]')
+    st = pg.evaluate("EK.state"); nani = [p for p in st['people'] if p['name'] == 'Nani'][0]
+    assert any(c['dish'] == 'jain_dal_tadka' and c['for'] == nani['id'] for c in st['cart']), 'Jain dal not in cart for Nani'
 
-def t_one_round_on_double_send(page):
-    fresh(page); to_scene(page, 'S12')
-    rounds = page.evaluate("()=>EK_DEBUG.getState().s.rounds.length")
-    assert rounds == 1, f'expected 1 round after double Send, got {rounds}'
+def t_send_confirm_track(pg):
+    fresh(pg); join(pg); add(pg, 'paneer_tikka'); add(pg, 'sweet_lassi', 'TABLE', 2)
+    pg.click('[data-act=tab][data-v=table]'); pg.click('[data-act=send]'); pg.wait_for_timeout(300)
+    assert pg.locator('.trk').count() == 1, 'tracker did not appear after sending'
+    pg.evaluate("EK.confirmAll()"); pg.evaluate("EK.advance(5)"); pg.wait_for_timeout(1300)
+    assert 'Confirmed' in pg.locator('.trk').inner_text() or 'kitchen' in pg.locator('.trk').inner_text().lower(), 'tracker did not move on after Ravi confirmed'
+    pg.evaluate("EK.advance(60)"); pg.wait_for_timeout(1300)
+    assert 'All served' in pg.locator('.trk').inner_text(), 'round not shown as served'
 
-def t_reload_keeps_order(page):
-    fresh(page); to_scene(page, 'S11')
-    before = page.evaluate("()=>Object.keys(EK_DEBUG.getState().s.items).length")
-    page.reload(); page.wait_for_timeout(1500)
-    after = page.evaluate("()=>Object.keys(EK_DEBUG.getState().s.items).length")
-    assert before > 0 and after == before, f'items before reload {before}, after {after}'
+def t_double_send(pg):
+    fresh(pg); join(pg); add(pg, 'masala_chai'); pg.click('[data-act=tab][data-v=table]')
+    pg.evaluate("document.querySelector('[data-act=send]').click(); const b=document.querySelector('[data-act=send]'); b && b.click();")
+    pg.wait_for_timeout(300); n = pg.evaluate("EK.state.rounds.length")
+    assert n == 1, f'double tap on Send made {n} rounds'
 
-def t_tracker(page):
-    fresh(page); to_scene(page, 'S27')
-    page.evaluate("()=>{EK_DEBUG.setPrimary('priya',null); EK_DEBUG.devPatch('priya',{tab:'table',lang:'en',size:1});}")
-    page.wait_for_timeout(800)
-    assert page.locator('#frame-0 .trk').count() >= 1, 'live order tracker not shown after round confirmed'
+def t_bill(pg):
+    fresh(pg); join(pg); add(pg, 'paneer_tikka'); add(pg, 'sweet_lassi', 'TABLE', 2); add(pg, 'butter_naan', 'TABLE', 2)
+    pg.click('[data-act=tab][data-v=table]'); pg.click('[data-act=send]'); pg.evaluate("EK.confirmAll()")
+    pg.click('[data-act=tab][data-v=bill]'); pg.wait_for_timeout(300)
+    # 320 + 240 + 140 = 700; Starter Combo 580 saves 120 -> 580; GST 5% = 29 -> 609
+    txt = pg.locator('#main').inner_text()
+    assert '609' in txt and '120' in txt, 'bill total or combo saving wrong (expected ₹609 with ₹120 combo saving)'
+    pg.click('[data-act=sc][data-v="5"]'); pg.wait_for_timeout(200)
+    assert '₹639' in pg.locator('#main').inner_text(), 'service charge 5% not applied correctly (expected ₹639)'
 
-def t_no_sideways_scroll_big_text(page):
-    fresh(page); to_scene(page, 'S11')
-    page.evaluate("()=>{EK_DEBUG.setPrimary('priya',null); EK_DEBUG.devPatch('priya',{tab:'table',size:2});}")
-    page.wait_for_timeout(800)
-    over = page.evaluate("()=>{const m=document.querySelector('#frame-0 .g-main'); return m? m.scrollWidth - m.clientWidth : 0}")
-    assert over <= 2, f'content spills sideways by {over}px at 200% text'
+def t_reload_keeps(pg):
+    fresh(pg); join(pg); add(pg, 'paneer_tikka'); n = pg.evaluate("EK.state.cart.length")
+    pg.reload(); pg.wait_for_timeout(800)
+    assert pg.evaluate("EK.state.cart.length") == n and pg.evaluate("!!EK.state.me"), 'order lost after reload'
 
-def t_languages(page):
-    fresh(page); to_scene(page, 'S05')
-    for lang in ['hi', 'kn', 'ta', 'te', 'en']:
-        page.evaluate("l=>{EK_DEBUG.setPrimary('priya',null); EK_DEBUG.devPatch('priya',{lang:l, tab:'menu'});}", lang)
-        page.wait_for_timeout(400)
-        assert page.locator('#frame-0 .g').count() == 1, f'guest app did not render in {lang}'
+def t_large_text_fit(pg):
+    fresh(pg); join(pg); add(pg, 'paneer_tikka'); pg.evaluate("EK.state.big=true; EK.render()")
+    for tab in ['menu', 'table', 'track', 'bill']:
+        pg.click(f'[data-act=tab][data-v={tab}]'); pg.wait_for_timeout(200)
+        over = pg.evaluate("(()=>{const m=document.querySelector('#main'); return m.scrollWidth-m.clientWidth})()")
+        assert over <= 2, f'{tab}: content spills sideways by {over}px with large text'
 
-CHECKS = [('loads', t_loads), ('all-54-scenes', t_all_scenes), ('bill-total', t_bill_total), ('double-send-one-round', t_one_round_on_double_send),
-          ('reload-keeps-order', t_reload_keeps_order), ('live-tracker', t_tracker), ('no-sideways-scroll-200pct', t_no_sideways_scroll_big_text), ('5-languages', t_languages)]
+def t_hindi(pg):
+    fresh(pg); pg.click('[data-act=lang][data-v=hi]'); pg.wait_for_timeout(200)
+    assert 'टेबल' in pg.locator('#app').inner_text(), 'Hindi not shown'
+
+def t_waiter(pg):
+    fresh(pg); join(pg); pg.evaluate("EK.state.autoConfirm=false"); add(pg, 'paneer_tikka')
+    pg.click('[data-act=tab][data-v=table]'); pg.click('[data-act=send]'); pg.click('[data-act=more]'); pg.click('[data-act=waiter]'); pg.wait_for_timeout(200)
+    assert pg.locator('.wcard').count() == 1, 'round not visible on Ravi’s screen'
+    pg.click('[data-act=wconfirm]'); pg.wait_for_timeout(300)
+    assert pg.evaluate("!!EK.state.rounds[0].confirmedAt"), 'Ravi could not confirm the round'
+
+CHECKS = [('join-and-guide', t_join_and_guide), ('jain-warning-and-swap', t_jain_warning), ('send-confirm-track', t_send_confirm_track),
+          ('double-send-one-round', t_double_send), ('bill-combo-gst-service', t_bill), ('reload-keeps-order', t_reload_keeps),
+          ('large-text-fits', t_large_text_fit), ('hindi', t_hindi), ('waiter-confirms', t_waiter)]
 
 with sync_playwright() as p:
     for bname in BROWSERS:
         exe = os.environ.get('PW_CHROMIUM') if bname == 'chromium' else None
         browser = getattr(p, bname).launch(**({'executable_path': exe, 'args': ['--no-sandbox']} if exe else {}))
         for vname, (w, h) in VIEWS.items():
-            ctx = browser.new_context(viewport={'width': w, 'height': h})
-            page = ctx.new_page(); errs = []
-            page.on('pageerror', lambda e, errs=errs: errs.append('JS error: ' + str(e)[:200]))
-            page.on('console', lambda m, errs=errs: m.type == 'error' and not any(x in m.text for x in IGNORE) and errs.append('console: ' + m.text[:200]))
+            ctx = browser.new_context(viewport={'width': w, 'height': h}); pg = ctx.new_page(); errs = []
+            pg.on('pageerror', lambda e, errs=errs: errs.append(str(e)[:200]))
+            pg.on('dialog', lambda d: d.accept())
             tag = f'{bname}-{vname}'
-            checks = CHECKS if vname != 'laptop' else CHECKS[:2]
-            for name, fn in checks: run(name, fn, page, tag)
+            for name, fn in CHECKS:
+                try: fn(pg); results.append((tag, name, 'PASS', ''))
+                except Exception as e:
+                    results.append((tag, name, 'FAIL', str(e).split('\n')[0][:250]))
+                    try: pg.screenshot(path=f'test-results/{tag}-{name}.png')
+                    except Exception: pass
             results.append((tag, 'no-js-errors', 'PASS' if not errs else 'FAIL', '; '.join(errs[:3])))
             ctx.close()
         browser.close()
