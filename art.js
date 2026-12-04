@@ -5,7 +5,23 @@ const ART_COL = {
   chicken_dum_biryani: '#E3B45A', veg_biryani: '#E8C46E', jeera_rice: '#F1E6C6', phulka: '#E9C78F', tandoori_roti: '#D6A867', butter_naan: '#EED29A', cheese_naan: '#F0D79E', chocolate_sundae: '#5B3420', kids_ice_cream_cup: '#FFF6E0', kulfi_no_sugar: '#F0E0B0', gulab_jamun: '#7B3A1C',
 };
 const PHOTOS = {};
+const PHOTO_SRC = { // CC0 photos from the WordPress Photo Directory (wordpress.org/photos), resized by the WordPress image CDN
+  paneer_tikka: '2025/12/6326943db7e349db2.16009560.jpeg', chicken_dum_biryani: '2023/12/6658537c318c287.49146922.jpeg', veg_biryani: '2026/02/818698b29e9a19468.46839225.jpg',
+  butter_naan: '2025/04/383680fd2d7e78282.86511398-rotated.jpg', cheese_naan: '2025/08/22968ae75767924a4.73524199.jpg', tandoori_roti: '2025/10/61968e4a820e06145.15849351.jpg', phulka: '2025/10/61968e4a820e06145.15849351.jpg',
+  butter_chicken: '2026/07/5176a4616cd054338.73140092.jpg', chicken_chettinad: '2025/03/25167ea69482252e0.48665670-rotated.jpg', sweet_lassi: '2026/06/4526a2a77d51f20f4.67387631.jpg',
+  masala_chai: '2025/02/49267b6ecf800d866.14476361.jpg', kids_plain_dosa: '2026/04/81469dd0ffca36c96.72227947.jpg', french_fries: '2025/04/366804a95e142911.06364054-rotated.jpg',
+  fish_fry: '2026/06/6696a2734eb3ae042.89658523.jpg', chocolate_sundae: '2026/03/52369a98bb2f0d533.80468088.jpg', virgin_mojito: '2026/01/463697a13b2025404.36310553.jpeg',
+};
+const PHOTO_FAILED = new Set();
+const photoUrl = id => 'https://i0.wp.com/pd.w.org/' + PHOTO_SRC[id] + '?resize=360,360&quality=80&strip=all';
+window.addEventListener('error', e => { // a photo that cannot load falls back to the drawing, so nothing ever shows broken
+  const el = e.target; if (!el || el.tagName !== 'IMG' || !el.dataset.dish) return;
+  PHOTO_FAILED.add(el.dataset.dish); const m = (window.EK_DATA.menu.items || []).find(x => x.id === el.dataset.dish);
+  if (m) el.outerHTML = dishArt(m, el.dataset.cls);
+}, true);
+
 function dishArt(m, cls) {
+  if (PHOTO_SRC[m.id] && !PHOTO_FAILED.has(m.id)) return '<img class="' + (cls || 'art') + ' photo" src="' + photoUrl(m.id) + '" alt="' + String(m.name).replace(/"/g, '') + '" loading="lazy" decoding="async" data-dish="' + m.id + '" data-cls="' + (cls || 'art') + '">';
   if (PHOTOS[m.id]) return '<img class="' + (cls || 'art') + ' photo" src="' + PHOTOS[m.id] + '" alt="" loading="lazy">';
   const c = ART_COL[m.id] || '#E2A932'; let g = '';
   const bg = '<rect width="64" height="64" rx="12" fill="#F7F2EC"/>';

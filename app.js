@@ -381,7 +381,7 @@ function sMore() {
     '<p class="lbl">' + t('menu_text') + '</p><div class="seg wide"><button class="' + (!S.big ? 'on' : '') + '" data-act="big" data-v="0">' + t('normal') + '</button><button class="' + (S.big ? 'on' : '') + '" data-act="big" data-v="1">' + t('large') + '</button></div>' +
     '<button class="row" data-act="guide">' + ic('user') + t('menu_guide') + ic('chev', 'ch') + '</button>' +
     '<p class="lbl">Theme</p><div class="seg wide">' + [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => '<button class="' + (S.theme === k ? 'on' : '') + '" data-act="theme" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
-    '<button class="row danger" data-act="reset">' + ic('x') + t('menu_reset') + '</button>';
+    '<p class="muted small">Dish photos: WordPress Photo Directory contributors (CC0). Other dishes are illustrations. Sample restaurant, menu and prices.</p>' + '<button class="row danger" data-act="reset">' + ic('x') + t('menu_reset') + '</button>';
 }
 function vGuide() {
   const i = UI.guide - 1; const steps = [['g1t', 'g1s', 'people'], ['g2t', 'g2s', 'bell'], ['g3t', 'g3s', 'track']];
