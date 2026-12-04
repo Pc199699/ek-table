@@ -93,11 +93,12 @@ const fresh = () => ({
   v: 4, lang: 'en', big: false, guided: false, me: null,
   people: [], cart: [], rounds: [], reqs: [], seq: 1,
   clock: { realStart: Date.now(), simStart: Date.parse('2026-12-05T19:30:00+05:30'), speed: 10 },
-  sc: 0, pay: null, paidAt: null, fb: null, rahulDone: false, autoConfirm: true,
+  sc: 0, pay: null, paidAt: null, paidHow: null, fb: null, rahulDone: false, autoConfirm: true, manual: false, waiterLive: false, counterLive: false, theme: 'auto',
 });
 let S;
 try { S = JSON.parse(localStorage.getItem(KEY)) || fresh(); if (S.v !== 4) S = fresh(); } catch (e) { S = fresh(); }
-const UI = { tab: 'menu', cat: 'all', q: '', veg: false, jain: false, sheet: null, toast: null, menu: false, guide: 0, waiter: false };
+const ROLES = ['guest', 'waiter', 'kitchen', 'counter'];
+const UI = { role: ROLES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'guest', tab: 'menu', cat: 'all', q: '', veg: false, jain: false, sheet: null, toast: null, menu: false, guide: 0, waiter: false };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { } };
 const t = k => (TX[S.lang] && TX[S.lang][k]) || TX.en[k] || k;
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -127,8 +128,13 @@ function cookMin(m) { const [lo, hi] = m.prep; return m.id === 'paneer_tikka' ? 
 function itemState(it, r, tm) {
   if (!r.confirmedAt) return { k: 'waiting' };
   if (it.held && !it.fireAt) return { k: 'held' };
-  const m = BY[it.dish]; const start = it.fireAt + 1 * MIN; const ready = start + cookMin(m) * MIN; const served = ready + 1.5 * MIN;
+  const m = BY[it.dish]; const start = it.startedAt || it.fireAt + 1 * MIN; const ready = it.readyAt || start + cookMin(m) * MIN; const served = it.servedAt || ready + 1.5 * MIN;
   const lo = start + m.prep[0] * MIN + 1.5 * MIN, hi = start + m.prep[1] * MIN + 1.5 * MIN;
+  if (it.servedAt) return { k: 'served', at: it.servedAt };
+  if (S.manual) {
+    if (it.readyAt) return { k: 'way', lo, hi, readyAt: it.readyAt };
+    return { k: 'kitchen', lo, hi, start, cooking: !!it.startedAt, late: tm > start + m.prep[1] * MIN };
+  }
   if (tm < start) return { k: 'kitchen', lo, hi, start };
   if (tm < ready) return { k: 'kitchen', lo, hi, start, late: tm > start + m.prep[1] * MIN };
   if (tm < served) return { k: 'way', lo, hi };
@@ -187,7 +193,7 @@ function join(name) {
   setTimeout(rahulJoins, 6000);
 }
 function rahulJoins() {
-  if (S.rahulDone || !S.me) return; S.rahulDone = true;
+  if (S.rahulDone || !S.me || UI.role !== 'guest') return; S.rahulDone = true;
   const id = 'p' + uid(); S.people.push({ id, name: 'Rahul', phone: true, needs: {} });
   S.cart.push({ uid: uid(), dish: 'butter_naan', for: 'TABLE', qty: 2, by: id });
   save(); render(); toast('Rahul ' + t('joined'));
@@ -197,7 +203,7 @@ function send(hold) {
   if (!S.cart.length) return;
   const r = { n: S.rounds.length + 1, sentAt: now(), sentBy: S.me, items: S.cart.map(c => Object.assign({}, c, { held: hold && LATER.has(BY[c.dish].cat) })), confirmedAt: null };
   S.rounds.push(r); S.cart = []; save(); UI.tab = 'track'; render(); toast(t('sent_ok'));
-  if (S.autoConfirm) setTimeout(() => confirmRound(r.n), 4000);
+  if (S.autoConfirm && !S.waiterLive) setTimeout(() => { if (!S.waiterLive) confirmRound(r.n); }, 4000);
 }
 function confirmRound(n) {
   const r = S.rounds.find(x => x.n === n); if (!r || r.confirmedAt) return;
@@ -205,9 +211,9 @@ function confirmRound(n) {
 }
 function fireHeld() { const tm = now(); S.rounds.forEach(r => r.items.forEach(it => { if (it.held && !it.fireAt && r.confirmedAt) it.fireAt = tm; })); save(); render(); }
 function request(k) { S.reqs.push({ k, at: now() }); save(); render(); }
-function reqState(q, tm) { const m = (tm - q.at) / MIN; return m < 1 ? 'req_asked' : m < 4 ? 'req_seen' : 'req_done'; }
-function pay(how) { S.pay = how; save(); render(); setTimeout(() => { S.paidAt = now(); save(); render(); }, 3500); }
-function reset() { const lang = S.lang, big = S.big; S = fresh(); S.lang = lang; S.big = big; S.guided = true; save(); UI.tab = 'menu'; UI.menu = false; UI.sheet = null; render(); }
+function reqState(q, tm) { if (q.doneAt) return 'req_done'; if (q.seenAt) return 'req_seen'; if (S.waiterLive) return 'req_asked'; const m = (tm - q.at) / MIN; return m < 1 ? 'req_asked' : m < 4 ? 'req_seen' : 'req_done'; }
+function pay(how) { S.pay = how; save(); render(); if (!S.counterLive) setTimeout(() => { if (!S.paidAt) { S.paidAt = now(); S.paidHow = how; save(); render(); } }, 3500); }
+function reset() { const lang = S.lang, big = S.big, theme = S.theme; S = fresh(); S.lang = lang; S.big = big; S.theme = theme; S.guided = true; save(); UI.tab = 'menu'; UI.menu = false; UI.sheet = null; render(); }
 
 /* ---------------- icons ---------------- */
 const IC = {
@@ -268,7 +274,7 @@ function vTable() {
   const groups = {}; S.cart.forEach(c => (groups[c.for] = groups[c.for] || []).push(c));
   const order = ['TABLE'].concat(S.people.map(p => p.id)).filter(k => groups[k]);
   order.forEach(k => {
-    h += '<div class="grp"><h3>' + (k === 'TABLE' ? '🍽 ' : '') + esc(pname(k)) + '</h3>';
+    h += '<div class="grp"><h3>' + esc(pname(k)) + '</h3>';
     groups[k].forEach(c => {
       const m = BY[c.dish]; const p = person(c.for); const cf = p ? conflicts(m, p) : []; const nf = k === 'TABLE' ? notForList(m) : [];
       h += '<div class="li">' + vegMark(m) + '<div class="lb"><b>' + esc(dname(m)) + (c.half ? ' · ' + t('half') : '') + '</b><small>' + [c.spice, c.note].filter(Boolean).map(esc).join(' · ') + (c.by !== S.me ? (c.spice || c.note ? ' · ' : '') + t('added_by') + ' ' + esc(pname(c.by)) : '') + '</small>' +
@@ -288,7 +294,7 @@ function sentSummary() { if (!S.rounds.length) return ''; return '<button class=
 
 const STAGES = ['st_waiting', 'st_confirmed', 'st_kitchen', 'st_way', 'st_served'];
 function vTrack() {
-  const tm = now();
+  const tm = Math.floor(now() / MIN) * MIN; // whole minutes: the page changes calmly, not every second
   if (!S.rounds.length) return '<div class="empty big">' + ic('track', 'xl') + '<p>' + t('track_empty') + '</p><button class="btn sec" data-act="tab" data-v="menu">' + t('go_menu') + '</button></div>' + vAsk(tm);
   let h = '<p class="clocknote">' + ic('clock') + hhmm(tm) + ' · ' + t('demo_clock') + '</p>';
   S.rounds.slice().reverse().forEach(r => {
@@ -315,7 +321,7 @@ function vTrack() {
   return h + vAsk(tm);
 }
 function vAsk(tm) {
-  let h = '<h2 class="sec">' + t('ask') + '</h2><div class="reqs">' + [['req_water', '💧'], ['req_plates', '🍽'], ['req_tissue', '🧻'], ['req_ravi', '🙋']].map(([k, e]) => '<button class="req" data-act="req" data-v="' + k + '"><span>' + e + '</span>' + t(k) + '</button>').join('') + '</div>';
+  let h = '<h2 class="sec">' + t('ask') + '</h2><div class="reqs">' + [['req_water', 'drop'], ['req_plates', 'plate'], ['req_tissue', 'tissue'], ['req_ravi', 'hand']].map(([k, e]) => '<button class="req" data-act="req" data-v="' + k + '">' + ic(e) + t(k) + '</button>').join('') + '</div>';
   if (S.reqs.length) h += '<ul class="reqlist">' + S.reqs.slice().reverse().slice(0, 4).map(q => { const st = reqState(q, tm); return '<li><span>' + t(q.k) + '</span><span class="pill ' + (st === 'req_done' ? 'ok' : st === 'req_seen' ? 'go' : '') + '">' + t(st) + '</span></li>'; }).join('') + '</ul>';
   return h;
 }
@@ -374,11 +380,11 @@ function sMore() {
   return '<h2>Ek Table</h2><p class="lbl">' + t('menu_lang') + '</p>' + langRow() +
     '<p class="lbl">' + t('menu_text') + '</p><div class="seg wide"><button class="' + (!S.big ? 'on' : '') + '" data-act="big" data-v="0">' + t('normal') + '</button><button class="' + (S.big ? 'on' : '') + '" data-act="big" data-v="1">' + t('large') + '</button></div>' +
     '<button class="row" data-act="guide">' + ic('user') + t('menu_guide') + ic('chev', 'ch') + '</button>' +
-    '<button class="row" data-act="waiter">' + ic('bell') + t('menu_waiter') + ic('chev', 'ch') + '</button>' +
+    '<p class="lbl">Theme</p><div class="seg wide">' + [['auto', 'Auto'], ['light', 'Light'], ['dark', 'Dark']].map(([k, l]) => '<button class="' + (S.theme === k ? 'on' : '') + '" data-act="theme" data-v="' + k + '">' + l + '</button>').join('') + '</div>' +
     '<button class="row danger" data-act="reset">' + ic('x') + t('menu_reset') + '</button>';
 }
 function vGuide() {
-  const i = UI.guide - 1; const steps = [['g1t', 'g1s', '👨‍👩‍👧‍👦'], ['g2t', 'g2s', '🧑‍🍳'], ['g3t', 'g3s', '⏱']];
+  const i = UI.guide - 1; const steps = [['g1t', 'g1s', 'people'], ['g2t', 'g2s', 'bell'], ['g3t', 'g3s', 'track']];
   const [a, b, e] = steps[i];
   return '<div class="guide" role="dialog" aria-modal="true" aria-label="' + t('menu_guide') + '"><div class="gcard"><div class="gemo">' + e + '</div><h2>' + t(a) + '</h2><p>' + t(b) + '</p><div class="dots">' + steps.map((_, k) => '<i class="' + (k === i ? 'on' : '') + '"></i>').join('') + '</div>' +
     '<button class="btn pri" data-act="gnext">' + (i < 2 ? t('next') : t('start')) + '</button>' + (i < 2 ? '<button class="btn ghost" data-act="gskip">' + t('skip') + '</button>' : '') + '</div></div>';
@@ -397,31 +403,142 @@ function vWaiter() {
   return h;
 }
 
+/* ---------------- staff views: waiter, kitchen, counter/manager ---------------- */
+function findItem(id) { for (const r of S.rounds) for (const it of r.items) if (it.uid === id) return it; return null; }
+function goManual() { // kitchen takes control: freeze what demo timing has already done
+  if (S.manual) return; const tm = now();
+  S.rounds.forEach(r => r.items.forEach(it => { const s = itemState(it, r, tm); if (s.k === 'served' && !it.servedAt) it.servedAt = s.at; else if (s.k === 'way' && !it.readyAt) { it.readyAt = tm; it.startedAt = it.startedAt || s.lo; } else if (s.k === 'kitchen' && s.start && tm >= s.start && !it.startedAt) it.startedAt = s.start; }));
+  S.manual = true;
+}
+const ROLE_LBL = { guest: 'Guest', waiter: 'Waiter', kitchen: 'Kitchen', counter: 'Counter' };
+function roleBar() {
+  return '<nav class="rolebar" aria-label="Switch view"><span>View</span>' + ROLES.map(r => '<button data-act="role" data-v="' + r + '"' + (UI.role === r ? ' aria-current="true"' : '') + '>' + ic(r === 'guest' ? 'user' : r === 'waiter' ? 'bell' : r === 'kitchen' ? 'flame' : 'bill') + '<span>' + ROLE_LBL[r] + '</span></button>').join('') +
+    '<a class="newtab" href="#' + UI.role + '" target="_blank" rel="noopener" title="Open this view in a new tab" aria-label="Open this view in a new tab">' + ic('ext') + '</a></nav>';
+}
+function flagsFor(it) {
+  const m = BY[it.dish]; const out = []; const p = person(it.for);
+  if (p && p.needs) { if (p.needs.jain) out.push('JAIN'); if (p.needs.cashew) out.push('NO CASHEW'); if (p.needs.nuts) out.push('NO NUTS'); if (p.needs.dairy) out.push('NO DAIRY'); if (p.needs.diab) out.push('NO SUGAR'); if (p.needs.kid) out.push('KID · MILD'); }
+  if (it.for === 'TABLE') S.people.forEach(q => { const c = conflicts(m, q); if (c.length) out.push('NOT FOR ' + q.name.toUpperCase() + ' (' + c.join(', ').toUpperCase() + ')'); });
+  return out;
+}
+function staffHead(title, sub) { return '<header class="shead"><div><b>' + title + '</b><small>' + sub + '</small></div><span class="sclock">' + ic('clock') + hhmm(now()) + '</span></header>'; }
+function noGuest() { return '<div class="empty big">' + ic('user', 'xl') + '<p>No guests at Table 12 yet. Open the <b>Guest</b> view, join the table and send an order.</p><button class="btn sec" data-act="role" data-v="guest">Open Guest view</button></div>'; }
+
+function vRoleWaiter() {
+  const tm = now(); let h = staffHead('Ravi · Waiter', 'Section B · Tables 10–14');
+  h += '<div class="sbody">';
+  if (!S.me) return h + noGuest() + '</div>';
+  const pend = S.rounds.filter(r => !r.confirmedAt);
+  const ready = []; S.rounds.forEach(r => r.items.forEach((it, i) => { const s = itemState(it, r, tm); if (s.k === 'way') ready.push([r, it]); }));
+  const reqs = S.reqs.filter(q => reqState(q, tm) !== 'req_done');
+  h += '<div class="kpis"><div><b>' + pend.length + '</b><small>To confirm</small></div><div><b>' + ready.length + '</b><small>Ready to serve</small></div><div><b>' + reqs.length + '</b><small>Requests</small></div></div>';
+  h += '<h2 class="sec">Table 12 · ' + S.people.length + ' guests</h2><div class="wpeople">' + S.people.map(p => '<span>' + esc(p.name) + (p.phone ? '' : ' · no phone') + needsText(p) + '</span>').join('') + '</div>';
+  h += '<h2 class="sec">To confirm</h2>';
+  if (!pend.length) h += '<p class="muted">Nothing waiting. New rounds from the table appear here.</p>';
+  pend.forEach(r => {
+    const risky = r.items.some(it => flagsFor(it).length);
+    h += '<div class="scard hi"><div class="scard-h"><b>Table 12 · Round ' + r.n + '</b><small>sent ' + Math.max(0, Math.round((tm - r.sentAt) / MIN)) + ' min ago by ' + esc(pname(r.sentBy)) + '</small></div>' +
+      r.items.map(it => '<div class="wl"><b>' + it.qty + '× ' + esc(BY[it.dish].name) + (it.half ? ' (half)' : '') + '</b> <span>' + esc(pname(it.for)) + (it.spice ? ' · ' + esc(it.spice) : '') + (it.note ? ' · “' + esc(it.note) + '”' : '') + (it.held ? ' · <i>later</i>' : '') + '</span>' + (flagsFor(it).length ? '<em>' + flagsFor(it).map(esc).join(' · ') + '</em>' : '') + '</div>').join('') +
+      (risky ? '<label class="tick"><input type="checkbox" id="rb' + r.n + '" data-rb="' + r.n + '"' + (UI.rb && UI.rb[r.n] ? ' checked' : '') + '> I read the flagged dishes back to the table</label>' : '') +
+      '<button class="btn pri" data-act="wconfirm" data-v="' + r.n + '" data-rb="' + (risky ? 1 : 0) + '">' + ic('check') + 'Confirm round ' + r.n + ' · send to kitchen</button></div>';
+  });
+  h += '<h2 class="sec">Ready to serve</h2>';
+  if (!ready.length) h += '<p class="muted">Nothing ready yet.</p>';
+  ready.forEach(([r, it]) => h += '<div class="srow"><span><b>' + it.qty + '× ' + esc(BY[it.dish].name) + '</b><small>Table 12 · for ' + esc(pname(it.for)) + '</small></span><button class="btn pri sm" data-act="served" data-v="' + it.uid + '">Served</button></div>');
+  h += '<h2 class="sec">Requests</h2>';
+  if (!reqs.length) h += '<p class="muted">No open requests.</p>';
+  reqs.forEach((q, i) => { const st = reqState(q, tm); h += '<div class="srow"><span><b>' + t(q.k) + '</b><small>Table 12 · ' + Math.max(0, Math.round((tm - q.at) / MIN)) + ' min ago</small></span><button class="btn sec sm" data-act="rq" data-v="' + S.reqs.indexOf(q) + '">' + (st === 'req_asked' ? 'On my way' : 'Done') + '</button></div>'; });
+  return h + '</div>';
+}
+
+function vRoleKitchen() {
+  const tm = now(); let h = staffHead('Kitchen display', 'Swaad Family Kitchen · all stations');
+  h += '<div class="sbody kds">';
+  if (!S.me) return h + noGuest() + '</div>';
+  h += '<p class="note small">' + ic('flame') + (S.manual ? 'Cooks control the tickets: tap Start, then Ready. Guests see each change live.' : 'Running on demo timing. Tap any Start or Ready button to take control.') + '</p>';
+  const tickets = S.rounds.filter(r => r.confirmedAt);
+  if (!tickets.length) h += '<p class="muted">No tickets yet. A ticket appears when the waiter confirms a round.</p>';
+  h += '<div class="tickets">';
+  tickets.slice().reverse().forEach(r => {
+    const rows = r.items.map(it => { const s = itemState(it, r, tm); return [it, s]; });
+    const open = rows.filter(([it, s]) => s.k === 'kitchen' || s.k === 'held');
+    const age = Math.round((tm - r.confirmedAt) / MIN);
+    h += '<section class="ticket' + (open.some(([, s]) => s.late) ? ' late' : '') + (open.length ? '' : ' done') + '"><header><b>T12 · R' + r.n + '</b><span>' + age + ' min</span></header>';
+    rows.forEach(([it, s]) => {
+      const m = BY[it.dish]; const fl = flagsFor(it);
+      let ctl;
+      if (s.k === 'held') ctl = '<span class="kst hold">HELD · fire on guest’s word</span>';
+      else if (s.k === 'kitchen') ctl = (S.manual && s.cooking ? '<span class="kst">Cooking' + (s.late ? ' · LATE' : '') + '</span><button class="kb go" data-act="kready" data-v="' + it.uid + '">Ready</button>' : '<button class="kb" data-act="kstart" data-v="' + it.uid + '">Start</button><button class="kb go" data-act="kready" data-v="' + it.uid + '">Ready</button>');
+      else if (s.k === 'way') ctl = '<span class="kst ok">Ready · waiter</span>';
+      else ctl = '<span class="kst ok">Served</span>';
+      h += '<div class="kl' + (s.k === 'served' || s.k === 'way' ? ' dim' : '') + '"><div><b>' + it.qty + '× ' + esc(m.name) + (it.half ? ' (H)' : '') + '</b><small>' + esc(m.station.toUpperCase()) + ' · ' + esc(pname(it.for)) + (it.spice ? ' · ' + esc(it.spice) : '') + (it.note ? ' · “' + esc(it.note) + '”' : '') + '</small>' + (fl.length ? '<em>' + fl.map(esc).join(' · ') + '</em>' : '') + '</div><div class="kctl">' + ctl + '</div></div>';
+    });
+    h += '</section>';
+  });
+  return h + '</div></div>';
+}
+
+function vRoleCounter() {
+  const tm = now(); let h = staffHead('Counter · Manager', 'Swaad Family Kitchen · tonight');
+  h += '<div class="sbody wide">';
+  const b = S.me ? bill() : null;
+  const late = []; const unconf = []; S.rounds.forEach(r => { if (!r.confirmedAt && tm - r.sentAt > 3 * MIN) unconf.push(r); r.items.forEach(it => { const s = itemState(it, r, tm); if (s.late) late.push(it); }); });
+  const served = []; S.rounds.forEach(r => { const k = roundSummary(r, tm); if (k.doneAt) served.push((k.doneAt - r.sentAt) / MIN); });
+  const avg = served.length ? Math.round(served.reduce((a, x) => a + x, 0) / served.length) : null;
+  h += '<div class="kpis four"><div><b>5</b><small>Tables open</small></div><div><b>' + (avg == null ? '—' : avg + ' min') + '</b><small>Send to served (T12)</small></div><div class="' + (late.length ? 'warnk' : '') + '"><b>' + late.length + '</b><small>Late dishes</small></div><div class="' + (unconf.length ? 'warnk' : '') + '"><b>' + unconf.length + '</b><small>Unconfirmed &gt; 3 min</small></div></div>';
+  const alerts = [];
+  unconf.forEach(r => alerts.push('Table 12 · Round ' + r.n + ' not confirmed for ' + Math.round((tm - r.sentAt) / MIN) + ' min. Ravi has been pinged.'));
+  late.forEach(it => alerts.push('Table 12 · ' + BY[it.dish].name + ' is running late. Guests have been told why.'));
+  if (S.pay && !S.paidAt) alerts.push('Table 12 wants to pay: ' + ({ table: 'at the table (Ravi)', counter: 'at the counter', upi: 'by UPI from the phone' }[S.pay]) + '.');
+  h += '<h2 class="sec">Alerts</h2>' + (alerts.length ? '<ul class="alerts">' + alerts.map(a => '<li>' + ic('warn') + esc(a) + '</li>').join('') + '</ul>' : '<p class="muted">All good. Alerts appear here when a round waits too long or a dish runs late.</p>');
+  const live = S.me ? (S.paidAt ? 'Paid' : S.pay ? 'Paying' : S.rounds.some(r => roundSummary(r, tm).stage < 4) ? 'Eating · food on the way' : S.rounds.length ? 'Eating' : 'Ordering') : 'Free';
+  h += '<h2 class="sec">Floor</h2><div class="floor">' + [['T10', 'Eating', '4', '₹1,840'], ['T11', 'Free', '—', ''], ['T12', live, String(S.people.length || '—'), b && b.items.length ? rs(b.total) : ''], ['T13', 'Ordering', '2', '₹420'], ['T14', 'Paying', '6', '₹3,260']].map(([n, st, g, amt]) => '<div class="ft' + (n === 'T12' ? ' me' : '') + '"><b>' + n + '</b><span>' + st + '</span><small>' + g + ' guests' + (amt ? ' · ' + amt : '') + '</small></div>').join('') + '</div>';
+  h += '<h2 class="sec">Table 12 · bill</h2>';
+  if (!b || !b.items.length) return h + '<p class="muted">No confirmed orders yet.</p></div>';
+  const row = (a, v, c) => '<div class="bl' + (c ? ' ' + c : '') + '"><span>' + a + '</span><b>' + v + '</b></div>';
+  h += '<div class="lines">' + b.items.map(it => row(it.qty + '× ' + esc(BY[it.dish].name) + (it.half ? ' (half)' : '') + ' <small>' + esc(pname(it.for)) + '</small>', rs((it.half && BY[it.dish].half ? BY[it.dish].half : BY[it.dish].price) * it.qty))).join('') +
+    b.applied.map(c => row(esc(c.name), '−' + rs(c.save), 'save')).join('') + (b.sc ? row('Service charge ' + S.sc + '% (chosen by guest)', rs(b.sc)) : '') + row('GST 5%', rs(b.gst)) + row('Total', rs(b.total), 'tot') + '</div>';
+  if (S.paidAt) h += '<div class="note ok">' + ic('check') + 'Paid ' + rs(b.total) + (S.paidHow ? ' by ' + esc(S.paidHow) : '') + ' at ' + hhmm(S.paidAt) + '. Table 12 can be cleared.</div>';
+  else h += '<p class="lbl">Mark as paid</p><div class="seg wide">' + ['Cash', 'Card', 'UPI'].map(x => '<button data-act="cpaid" data-v="' + x + '">' + x + '</button>').join('') + '</div>';
+  return h + '</div>';
+}
+
 /* ---------------- render ---------------- */
 const $ = s => document.querySelector(s);
+function setHTML(el, html) { if (!el || el.__h === html) return false; el.innerHTML = html; el.__h = html; return true; } // only touch what changed, so taps never land on a vanished button
 function render() {
-  const app = $('#app'); document.documentElement.lang = S.lang; document.documentElement.classList.toggle('big', !!S.big);
-  if (!S.me) { app.innerHTML = vJoin() + overlays(); return; }
-  if (!app.querySelector('.shell')) app.innerHTML = '<div class="shell"><header class="top"></header><main id="main"></main><div id="live"></div><nav class="tabs"></nav></div><div id="ov"></div><div id="toast" role="status" aria-live="polite"></div>';
+  const app = $('#app'); const de = document.documentElement; de.lang = S.lang; de.classList.toggle('big', !!S.big); de.dataset.theme = S.theme || 'auto'; document.body.dataset.role = UI.role;
+  if (UI.role !== 'guest') {
+    const html = '<div class="shell">' + roleBar() + (UI.role === 'waiter' ? vRoleWaiter() : UI.role === 'kitchen' ? vRoleKitchen() : vRoleCounter()) + '</div>';
+    if (html !== render.lastStaff || !app.querySelector('.shell')) { // only touch the page when something visible changed
+      const sb = app.querySelector('.sbody'); const y = sb ? sb.scrollTop : 0;
+      app.innerHTML = html + '<div id="toast" role="status" aria-live="polite"></div>'; render.lastStaff = html;
+      const nb = app.querySelector('.sbody'); if (nb) nb.scrollTop = y;
+    }
+    renderToast(); return;
+  }
+  render.lastStaff = null;
+  if (!S.me) { app.innerHTML = '<div class="shell">' + roleBar() + vJoin() + '</div>' + overlays(); return; }
+  if (!app.querySelector('.shell.guest')) app.innerHTML = '<div class="shell guest"><div id="rb"></div><header class="top"></header><main id="main"></main><div id="live"></div><nav class="tabs"></nav></div><div id="ov"></div><div id="toast" role="status" aria-live="polite"></div>';
+  setHTML($('#rb'), roleBar());
   const tableCount = S.people.length;
-  $('.top').innerHTML = '<span class="logo"></span><div class="tt"><b>Swaad Family Kitchen</b><small>' + t('table') + ' · ' + tableCount + ' ' + t('people_n') + '</small></div><button class="iconb" data-act="more" aria-label="Menu">' + ic('more') + '</button>';
+  setHTML($('.top'), '<span class="logo"></span><div class="tt"><b>Swaad Family Kitchen</b><small>' + t('table') + ' · ' + tableCount + ' ' + t('people_n') + '</small></div><button class="iconb" data-act="more" aria-label="Menu">' + ic('more') + '</button>');
   const main = $('#main'); const y = main.scrollTop; const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.in : null; const caret = focused ? document.activeElement.selectionStart : 0;
-  main.innerHTML = UI.tab === 'menu' ? vMenu() : UI.tab === 'table' ? vTable() : UI.tab === 'track' ? vTrack() : vBill();
-  main.scrollTop = y;
+  if (setHTML(main, UI.tab === 'menu' ? vMenu() : UI.tab === 'table' ? vTable() : UI.tab === 'track' ? vTrack() : vBill())) main.scrollTop = y;
   if (focused) { const el = main.querySelector('[data-in="' + focused + '"]'); if (el) { el.focus(); try { el.setSelectionRange(caret, caret); } catch (e) { } } }
   renderLive();
   const cartN = S.cart.reduce((a, c) => a + c.qty, 0);
   const active = S.rounds.some(r => roundSummary(r, now()).stage < 4);
-  $('.tabs').innerHTML = [['menu', 'menu'], ['table', 'table'], ['track', 'track'], ['bill', 'bill']].map(([k, i]) => '<button data-act="tab" data-v="' + k + '"' + (UI.tab === k ? ' aria-current="page"' : '') + '>' + ic(i) + '<span>' + t('tab_' + k) + '</span>' + (k === 'table' && cartN ? '<em>' + cartN + '</em>' : '') + (k === 'track' && active ? '<em class="dot"></em>' : '') + '</button>').join('');
-  $('#ov').innerHTML = overlays(); renderToast();
+  setHTML($('.tabs'), [['menu', 'menu'], ['table', 'table'], ['track', 'track'], ['bill', 'bill']].map(([k, i]) => '<button data-act="tab" data-v="' + k + '"' + (UI.tab === k ? ' aria-current="page"' : '') + '>' + ic(i) + '<span>' + t('tab_' + k) + '</span>' + (k === 'table' && cartN ? '<em>' + cartN + '</em>' : '') + (k === 'track' && active ? '<em class="dot"></em>' : '') + '</button>').join(''));
+  setHTML($('#ov'), overlays()); renderToast();
 }
 function renderLive() {
   const el = $('#live'); if (!el) return;
-  if (UI.tab === 'track') { el.innerHTML = ''; return; }
-  const tm = now(); const r = S.rounds.slice().reverse().find(x => roundSummary(x, tm).stage < 4);
-  if (!r) { el.innerHTML = ''; return; }
+  if (UI.tab === 'track') { setHTML(el, ''); return; }
+  const tm = Math.floor(now() / MIN) * MIN; const r = S.rounds.slice().reverse().find(x => roundSummary(x, tm).stage < 4);
+  if (!r) { setHTML(el, ''); return; }
   const k = roundSummary(r, tm); const eta = k.hi ? (tm >= k.lo ? t('any_min') : hhmm(k.lo) + '–' + hhmm(k.hi)) : t(STAGES[k.stage]);
-  el.innerHTML = '<button class="livebar" data-act="tab" data-v="track"><i class="pulse"></i><span><b>' + t('round') + ' ' + r.n + ' · ' + t(STAGES[k.stage]) + '</b><small>' + eta + ' · ' + t('tap_track') + '</small></span>' + ic('chev') + '<u style="width:' + k.pct.toFixed(0) + '%"></u></button>';
+  setHTML(el, '<button class="livebar" data-act="tab" data-v="track"><i class="pulse"></i><span><b>' + t('round') + ' ' + r.n + ' · ' + t(STAGES[k.stage]) + '</b><small>' + eta + ' · ' + t('tap_track') + '</small></span>' + ic('chev') + '<u style="width:' + k.pct.toFixed(0) + '%"></u></button>');
 }
 function overlays() {
   let h = '';
@@ -445,7 +562,7 @@ document.addEventListener('input', e => {
   if (k === 'note' && UI.sheet) UI.sheet.f.note = e.target.value;
   if (k === 'pname' && UI.sheet) UI.sheet.name = e.target.value;
 });
-document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.act === 'auto') { S.autoConfirm = e.target.checked; save(); } });
+document.addEventListener('change', e => { if (!e.target.dataset) return; if (e.target.dataset.act === 'auto') { S.autoConfirm = e.target.checked; save(); } if (e.target.dataset.rb) { UI.rb = UI.rb || {}; UI.rb[e.target.dataset.rb] = e.target.checked; render.lastStaff = null; } });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b || b.tagName === 'INPUT') return;
   const a = b.dataset.act, v = b.dataset.v; const f = UI.sheet && UI.sheet.f;
@@ -486,6 +603,14 @@ document.addEventListener('click', e => {
     case 'gnext': if (UI.guide >= 3) { UI.guide = 0; S.guided = true; save(); } else UI.guide++; break;
     case 'gskip': UI.guide = 0; S.guided = true; save(); break;
     case 'waiter': UI.sheet = null; UI.waiter = true; break;
+    case 'role': UI.role = v; UI.sheet = null; try { history.replaceState(null, '', '#' + v); } catch (e) { }
+      if (v === 'waiter') S.waiterLive = true; if (v === 'counter') S.counterLive = true; save(); break;
+    case 'theme': S.theme = v; save(); break;
+    case 'served': { const it = findItem(v); if (it) { it.servedAt = now(); save(); toast('Marked served'); } break; }
+    case 'rq': { const q = S.reqs[+v]; if (q) { if (!q.seenAt) q.seenAt = now(); else q.doneAt = now(); save(); } break; }
+    case 'kstart': { goManual(); const it = findItem(v); if (it && !it.startedAt) it.startedAt = now(); save(); break; }
+    case 'kready': { goManual(); const it = findItem(v); if (it) { if (!it.startedAt) it.startedAt = now(); it.readyAt = now(); } save(); toast('Ready · Ravi has been told'); break; }
+    case 'cpaid': S.paidAt = now(); S.paidHow = v; save(); toast('Table 12 marked paid'); break;
     case 'waiter-x': UI.waiter = false; break;
     case 'wconfirm': { if (b.dataset.rb === '1') { const cb = document.getElementById('rb' + v); if (!cb || !cb.checked) { cb && cb.parentElement.classList.add('shake'); return; } } confirmRound(+v); return; }
     case 'reset': if (confirm(t('menu_reset') + '?')) reset(); return;
@@ -497,11 +622,15 @@ document.addEventListener('click', e => {
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (UI.sheet || UI.waiter)) { UI.sheet = null; UI.waiter = false; render(); } });
 
 /* live updates: tracker, live bar, requests */
-setInterval(() => { if (!S.me) return; if (UI.tab === 'track' && !UI.sheet) render(); else renderLive(); }, 1000);
-if (S.me && !S.rahulDone) setTimeout(rahulJoins, 6000);
-S.rounds.forEach(r => { if (!r.confirmedAt && S.autoConfirm) setTimeout(() => confirmRound(r.n), 3000); });
-if (S.pay && !S.paidAt) setTimeout(() => { S.paidAt = now(); save(); render(); }, 2000);
+let staffSig = '';
+setInterval(() => { if (UI.role !== 'guest') { render(); return; } if (!S.me) return; if (UI.tab === 'track' && !UI.sheet) render(); else renderLive(); }, 1000);
+window.addEventListener('storage', e => { if (e.key !== KEY || !e.newValue) return; try { S = JSON.parse(e.newValue); } catch (x) { return; } if (UI.sheet && UI.role === 'guest') { renderLive(); return; } render(); });
+if (UI.role === 'guest' && S.me && !S.rahulDone) setTimeout(rahulJoins, 6000);
+S.rounds.forEach(r => { if (UI.role === 'guest' && !r.confirmedAt && S.autoConfirm && !S.waiterLive) setTimeout(() => { if (!S.waiterLive) confirmRound(r.n); }, 3000); });
+if (UI.role === 'guest' && S.pay && !S.paidAt && !S.counterLive) setTimeout(() => { if (!S.paidAt && !S.counterLive) { S.paidAt = now(); save(); render(); } }, 2000);
 
+if (UI.role === 'waiter' && !S.waiterLive) { S.waiterLive = true; save(); }
+if (UI.role === 'counter' && !S.counterLive) { S.counterLive = true; save(); }
 /* test hooks (used by the automated checks) */
 window.EK = { get state() { return S; }, bill, advance(min) { S.clock.simStart += min * MIN; save(); render(); }, confirmAll() { S.rounds.forEach(r => confirmRound(r.n)); }, render };
 render();
