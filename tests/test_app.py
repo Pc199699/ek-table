@@ -100,9 +100,17 @@ def t_staff_views(pg):
         pg.click(f'[data-act=role][data-v={r}]'); pg.wait_for_timeout(250)
         assert pg.locator('.rolebar [aria-current]').inner_text().strip().lower().startswith(r[:4]), f'{r} view did not open'
 
+def t_photos(pg):
+    fresh(pg); join(pg); pg.wait_for_timeout(5000)
+    for _ in range(6): pg.mouse.wheel(0, 1500); pg.wait_for_timeout(600)
+    broken = pg.evaluate("[...document.querySelectorAll('img.photo')].filter(i=>i.complete && i.naturalWidth===0).length")
+    loaded = pg.evaluate("[...document.querySelectorAll('img.photo')].filter(i=>i.naturalWidth>0).length")
+    print(f'   photos loaded: {loaded}')
+    assert broken == 0, f'{broken} dish photos are broken (should fall back to drawings)'
+
 CHECKS = [('join-and-guide', t_join_and_guide), ('jain-warning-and-swap', t_jain_warning), ('send-confirm-track', t_send_confirm_track),
           ('double-send-one-round', t_double_send), ('bill-combo-gst-service', t_bill), ('reload-keeps-order', t_reload_keeps),
-          ('large-text-fits', t_large_text_fit), ('hindi', t_hindi), ('waiter-confirms', t_waiter), ('staff-views-open', t_staff_views)]
+          ('large-text-fits', t_large_text_fit), ('hindi', t_hindi), ('waiter-confirms', t_waiter), ('staff-views-open', t_staff_views), ('dish-photos-or-fallback', t_photos)]
 
 with sync_playwright() as p:
     for bname in BROWSERS:
