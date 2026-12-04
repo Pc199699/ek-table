@@ -3,29 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#F4A300">
-<meta name="description" content="Ek Table prototype v3: one shared table order for Indian casual dining. Demo only.">
-<title>Ek Table · order together (prototype v3)</title>
+<meta name="theme-color" content="#E8930C">
+<meta name="description" content="Ek Table: one shared order for the whole table. Everyone orders, phone or not; the waiter confirms; follow every dish to your table. Prototype.">
+<title>Ek Table · order together</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Kannada:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=Noto+Sans+Telugu:wght@400;600;700&display=swap" onload="this.onload=null;this.rel='stylesheet'">
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Kannada:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=Noto+Sans+Telugu:wght@400;600;700&display=swap"></noscript>
-<link rel="preload" href="app.js" as="script">
-<link rel="preload" href="data.js" as="script">
-<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div id="stage">
-  <div id="frames"><div class="boot" aria-hidden="true"><b>Ek Table</b><span>Swaad Family Kitchen · Table 12</span><span>Opening your table…</span></div></div>
-  <aside id="panel" aria-label="Presenter panel"></aside>
-</div>
-<button id="fab" type="button" aria-label="Open the presenter panel">Demo</button>
-<div id="psheet" role="dialog" aria-modal="true" aria-label="Presenter panel"><div id="psheetIn"></div></div>
+<div id="app"><div class="join"><div class="brand"><span class="logo"></span><div><b>Swaad Family Kitchen</b><small>Indiranagar · Table 12</small></div></div><h1>Order together, phone or not</h1></div></div>
 <noscript><p class="nojs">Ek Table needs JavaScript to run this prototype.</p></noscript>
 <script src="data.js"></script>
+<script src="art.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -1,13 +1,12 @@
 {
   "name": "Ek Table: order together",
   "short_name": "Ek Table",
-  "description": "One shared table order. Everyone joins, phone or not, and the waiter hosts. Prototype v3, demo only.",
+  "description": "One shared order for the whole table. Everyone orders, phone or not; the waiter confirms; follow every dish. Prototype.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "any",
   "background_color": "#FFFFFF",
-  "theme_color": "#F4A300",
+  "theme_color": "#E8930C",
   "icons": [
     { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
     { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
