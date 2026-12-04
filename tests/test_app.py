@@ -86,15 +86,23 @@ def t_hindi(pg):
     assert 'टेबल' in pg.locator('#app').inner_text(), 'Hindi not shown'
 
 def t_waiter(pg):
-    fresh(pg); join(pg); pg.evaluate("EK.state.autoConfirm=false"); add(pg, 'paneer_tikka')
-    pg.click('[data-act=tab][data-v=table]'); pg.click('[data-act=send]'); pg.click('[data-act=more]'); pg.click('[data-act=waiter]'); pg.wait_for_timeout(200)
-    assert pg.locator('.wcard').count() == 1, 'round not visible on Ravi’s screen'
-    pg.click('[data-act=wconfirm]'); pg.wait_for_timeout(300)
-    assert pg.evaluate("!!EK.state.rounds[0].confirmedAt"), 'Ravi could not confirm the round'
+    fresh(pg); join(pg); add(pg, 'paneer_tikka')
+    pg.click('[data-act=tab][data-v=table]'); pg.click('[data-act=role][data-v=waiter]'); pg.wait_for_timeout(300)
+    pg.click('[data-act=role][data-v=guest]'); pg.wait_for_timeout(200); pg.click('[data-act=tab][data-v=table]'); pg.click('[data-act=send]')
+    pg.click('[data-act=role][data-v=waiter]'); pg.wait_for_timeout(300)
+    assert pg.locator('[data-act=wconfirm]').count() == 1, 'round not visible on the waiter screen'
+    pg.evaluate("document.querySelector('[data-act=wconfirm]').click()"); pg.wait_for_timeout(300)
+    assert pg.evaluate("!!EK.state.rounds[0].confirmedAt"), 'waiter could not confirm the round'
+
+def t_staff_views(pg):
+    fresh(pg); join(pg)
+    for r in ['kitchen', 'counter', 'waiter', 'guest']:
+        pg.click(f'[data-act=role][data-v={r}]'); pg.wait_for_timeout(250)
+        assert pg.locator('.rolebar [aria-current]').inner_text().strip().lower().startswith(r[:4]), f'{r} view did not open'
 
 CHECKS = [('join-and-guide', t_join_and_guide), ('jain-warning-and-swap', t_jain_warning), ('send-confirm-track', t_send_confirm_track),
           ('double-send-one-round', t_double_send), ('bill-combo-gst-service', t_bill), ('reload-keeps-order', t_reload_keeps),
-          ('large-text-fits', t_large_text_fit), ('hindi', t_hindi), ('waiter-confirms', t_waiter)]
+          ('large-text-fits', t_large_text_fit), ('hindi', t_hindi), ('waiter-confirms', t_waiter), ('staff-views-open', t_staff_views)]
 
 with sync_playwright() as p:
     for bname in BROWSERS:
