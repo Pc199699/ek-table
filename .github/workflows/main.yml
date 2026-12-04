@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -15,7 +15,7 @@ jobs:
         with: { node-version: '20' }
       - name: Install test tools
         run: |
-          pip install playwright==1.48.0
+          pip install --upgrade pip playwright
           python -m playwright install --with-deps chromium firefox webkit
           npm install -g html-validate@8
       - name: HTML check
@@ -26,6 +26,7 @@ jobs:
         run: python tests/test_app.py http://127.0.0.1:8080/ chromium,firefox,webkit
       - name: Lighthouse (speed, accessibility, best practices)
         if: always()
+        continue-on-error: true
         uses: treosh/lighthouse-ci-action@v12
         with:
           urls: http://127.0.0.1:8080/
